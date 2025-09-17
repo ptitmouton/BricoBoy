@@ -110,20 +110,37 @@ impl CPU {
     }
 
     fn check_interrupts(&mut self, mem_map: &mut MemMap) {
-        let if_reg = &mut mem_map.io_registers.if_register;
-        let ie_ref = &mem_map.io_registers.ie_register;
-
-        if if_reg.0 & ie_ref.0 & 0b0001_1111 != 0 {
+        if mem_map.io_registers.if_register.0 & mem_map.io_registers.ie_register.0 & 0b0001_1111
+            != 0
+        {
             self.halted = false;
         }
 
         match self.interrupt_master_enable {
             InterruptMasterEnableStatus::Enabled => {
                 // Check for interrupts
-                if if_reg.is_requested(InterruptType::Timer) {
-                    if_reg.clear_request(InterruptType::Timer);
-                    if ie_ref.is_timer_handler_enabled() {
+                if mem_map
+                    .io_registers
+                    .if_register
+                    .is_requested(InterruptType::Timer)
+                {
+                    let intflags = &mut mem_map.io_registers.if_register;
+                    intflags.clear_request(InterruptType::Timer);
+                    if mem_map.io_registers.ie_register.is_timer_handler_enabled() {
+                        println!("Timer interrupt triggered");
                         self.trigger_interrupt_handler(mem_map, InterruptType::Timer);
+                    }
+                }
+                if mem_map
+                    .io_registers
+                    .if_register
+                    .is_requested(InterruptType::VBlank)
+                {
+                    let intflags = &mut mem_map.io_registers.if_register;
+                    intflags.clear_request(InterruptType::VBlank);
+                    if mem_map.io_registers.ie_register.is_timer_handler_enabled() {
+                        println!("vblank interrupt triggered");
+                        self.trigger_interrupt_handler(mem_map, InterruptType::VBlank);
                     }
                 }
 

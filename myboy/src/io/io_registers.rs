@@ -136,7 +136,10 @@ impl IORegisters {
         match address {
             // TODO: ff01 and ff02 are the serial registers
             0xff04 | 0xff05 | 0xff06 | 0xff07 => return self.timers.write_byte(address, value),
-            0xff40 => self.lcdc_register.0 = value,
+            0xff40 => {
+                println!("write LCDC register: {:#04x}", value);
+                self.lcdc_register.0 = value;
+            }
             0xff0f => return self.if_register.write_byte(value),
             0xffff => return self.ie_register.write_byte(value),
             0xff44 => {

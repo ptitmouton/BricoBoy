@@ -64,9 +64,9 @@ impl Logger for ConsoleLogger {
                 }
             }
             Log::CPUState(state) => {
-                if !self.disabled_outputs.contains(&LogOutput::CPUState) {
-                    println!("{:?}", state);
-                }
+                // if !self.disabled_outputs.contains(&LogOutput::CPUState) {
+                //     println!("{:?}", state);
+                // }
             }
         }
     }

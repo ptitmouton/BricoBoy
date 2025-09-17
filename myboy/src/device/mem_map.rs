@@ -13,7 +13,7 @@
 
 use crate::{
     io::io_registers::IORegisters,
-    memory::{generic_memory::GenericMemory as _, hram::HRAM, vram::VRAM, wram::WRAM},
+    memory::{eram::ERAM, generic_memory::GenericMemory as _, hram::HRAM, vram::VRAM, wram::WRAM},
     ppu::oam::OAM,
 };
 use mygbcartridge::{cartridge::Cartridge, enums::cartridge_type::CartridgeType};
@@ -21,6 +21,7 @@ use mygbcartridge::{cartridge::Cartridge, enums::cartridge_type::CartridgeType};
 pub struct MemMap {
     pub(crate) cartridge: Cartridge,
     pub working_ram: WRAM,
+    pub external_ram: ERAM,
     pub video_ram: VRAM,
     pub io_registers: IORegisters,
     pub object_attribute_memory: OAM,
@@ -29,6 +30,7 @@ pub struct MemMap {
 
 impl MemMap {
     pub fn new(cartridge: Cartridge) -> MemMap {
+        let external_ram = ERAM::new();
         let working_ram = WRAM::new();
         let video_ram = VRAM::new();
         let io_registers = IORegisters::new();
@@ -37,6 +39,7 @@ impl MemMap {
 
         MemMap {
             cartridge,
+            external_ram,
             working_ram,
             video_ram,
             io_registers,
@@ -53,7 +56,7 @@ impl MemMap {
         match address {
             0x0000..=0x7FFF => self.cartridge.read_byte(address),
             0x8000..=0x9FFF => self.video_ram.read_byte(address),
-            0xA000..=0xBFFF => 0x00, // todo!("Read from External RAM"),
+            0xA000..=0xBFFF => self.external_ram.read_byte(address),
             0xC000..=0xDFFF => self.working_ram.read_byte(address),
             0xE000..=0xFDFF => self.working_ram.read_byte(address - 0x2000),
             0xFE00..=0xFE9F => self.object_attribute_memory.read_byte(address),
@@ -68,7 +71,7 @@ impl MemMap {
         match address {
             0x0000..=0x7FFF => self.cartridge.read_word(address),
             0x8000..=0x9FFF => self.video_ram.read_word(address),
-            0xA000..=0xBFFF => 0x0000, // todo!("Read from External RAM"),
+            0xA000..=0xBFFF => self.external_ram.read_word(address),
             0xC000..=0xDFFF => self.working_ram.read_word(address),
             0xE000..=0xFDFF => self.working_ram.read_word(address - 0x2000),
             0xFE00..=0xFE9F => self.object_attribute_memory.read_word(address),
@@ -101,6 +104,7 @@ impl MemMap {
                 _ => {}
             },
             0x8000..=0x9FFF => self.video_ram.write_byte(address, value),
+            0xA000..=0xBFFF => self.external_ram.write_byte(address, value),
             0xC000..=0xDFFF => self.working_ram.write_byte(address, value),
             0xFE00..=0xFE9F => self.object_attribute_memory.write_byte(address, value),
             0xFEA0..=0xFEFF => {}
@@ -132,6 +136,7 @@ impl MemMap {
                 _ => {}
             },
             0x8000..=0x9FFF => self.video_ram.write_word(address, value),
+            0xA000..=0xBFFF => self.external_ram.write_word(address, value),
             0xC000..=0xDFFF => self.working_ram.write_word(address, value),
             0xFE00..=0xFE9F => self.object_attribute_memory.write_word(address, value),
             0xFEA0..=0xFEFF => {}

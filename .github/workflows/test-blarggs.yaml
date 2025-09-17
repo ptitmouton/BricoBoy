@@ -1,0 +1,74 @@
+name: Test Blargg's CPU Instructions
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout current repo
+        uses: actions/checkout@v3
+
+      - name: Prepare directories
+        run: |
+          mkdir -p workspace/gb-test-roms
+          mkdir -p workspace/gameboy-doctor
+
+      - name: Clone gb-test-roms
+        run: |
+          git clone https://github.com/retrio/gb-test-roms.git workspace/gb-test-roms
+
+      - name: Clone gameboy-doctor
+        run: |
+          git clone https://github.com/robert/gameboy-doctor.git workspace/gameboy-doctor
+
+  rom-tests:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+
+    steps:
+      - name: Checkout current repo
+        uses: actions/checkout@v3
+
+      - name: Clone gb-test-roms
+        run: |
+          mkdir -p workspace/gb-test-roms
+          git clone https://github.com/retrio/gb-test-roms.git workspace/gb-test-roms
+
+      - name: Clone gameboy-doctor
+        run: |
+          mkdir -p workspace/gameboy-doctor
+          git clone https://github.com/robert/gameboy-doctor.git workspace/gameboy-doctor
+
+      - name: Install Rust
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: stable
+          override: true
+
+      - name: Install python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.x"
+
+      - name: Build current project
+        run: cargo build --release
+
+      - name: Find ROM file for N=${{ matrix.n }}
+        id: find_rom
+        run: |
+          ROM_PATH=$(find workspace/gb-test-roms/cpu_instrs/individual -type f -name "${{ matrix.n }}-*.gb" | head -n 1)
+          echo "ROM_FILE=$ROM_PATH" >> $GITHUB_ENV
+          echo "Found ROM: $ROM_PATH"
+
+      - name: Run emulator and pipe to gameboy-doctor
+        run: |
+          cargo run --release -- --headless --disable-logtypes message --disable-logtypes serial-data device --file "$ROM_FILE" | ./workspace/gameboy-doctor/gameboy-doctor - cpu_instrs ${{ matrix.n }}

@@ -35,7 +35,7 @@ pub(crate) struct PPU<'a> {
     last_render_mode: RenderMode,
     current_line_cycle: u16,
     current_x_pos: u8,
-    current_window_line: u8,
+    current_window_line: Option<u8>,
 
     sprite_buffer: Vec<OAMEntry<'a>>,
     fifos: (FixedVecDeque<[u8; 16]>, FixedVecDeque<[u8; 16]>),
@@ -47,7 +47,7 @@ impl<'a> PPU<'a> {
             last_render_mode: RenderMode::Mode1,
             current_line_cycle: 0,
             current_x_pos: 0,
-            current_window_line: 0,
+            current_window_line: None,
 
             sprite_buffer: Vec::with_capacity(10),
             // first is OBJ, second is BG/WIN
@@ -59,19 +59,35 @@ impl<'a> PPU<'a> {
         // end of line, reset x position and go to next line
         self.current_x_pos = 0;
         self.current_line_cycle = 0;
-        io_registers.set_lcd_ly((io_registers.get_lcd_ly() + 1) % 154);
+        if self.current_window_line.is_some() {
+            self.current_window_line = Some(self.current_window_line.unwrap() + 1);
+        }
+        let next_line = (io_registers.get_lcd_ly() + 1) % 154;
+        println!(
+            "PPU: Going to next line {}, current_window_line: {:?}",
+            next_line, self.current_window_line
+        );
+        io_registers.set_lcd_ly(next_line);
     }
 
     pub(crate) fn cycle(&mut self, mem_map: &'a mut MemMap, screen: &mut [u8]) {
         let current_line = mem_map.io_registers.get_lcd_ly() as usize;
-        // println!(
-        //     "Current pos: {}, line: {} | current line cycle: {}",
-        //     self.current_x_pos, current_line, self.current_line_cycle
-        // );
+        println!(
+            "Current pos: {}, line: {} | current line cycle: {}",
+            self.current_x_pos, current_line, self.current_line_cycle
+        );
 
         if current_line >= 144 {
-            if let RenderMode::Mode1 = self.last_render_mode {
-                self.last_render_mode = RenderMode::Mode0;
+            // println!(
+            //     "PPU: Rendering done for line with last render mode {}",
+            //     self.last_render_mode
+            // );
+            if !matches!(self.last_render_mode, RenderMode::Mode1) {
+                println!(
+                    "PPU: Rendering done for line {}, current_line_cycle: {}",
+                    current_line, self.current_line_cycle
+                );
+                self.last_render_mode = RenderMode::Mode1;
                 mem_map
                     .io_registers
                     .if_register
@@ -129,8 +145,10 @@ impl<'a> PPU<'a> {
 
     fn cycle_mode3(&mut self, mem_map: &mut MemMap, current_line: u8, screen: &mut [u8]) {
         self.push_sprite_pixel(mem_map, current_line);
-        self.push_bgwin_pixel(mem_map, current_line, BGMode::Background);
-
+        if self.current_window_line.is_none() {
+            self.push_bgwin_pixel(mem_map, current_line, BGMode::Background);
+        }
+        self.push_bgwin_pixel(mem_map, current_line, BGMode::Window);
         self.render_pixel(current_line, screen);
     }
 
@@ -140,7 +158,7 @@ impl<'a> PPU<'a> {
         let lcdc = ioregs.get_lcdc_register();
 
         if !lcdc.obj_enabled() {
-            println!("OBJ not enabled",);
+            // println!("OBJ not enabled",);
             return;
         }
 
@@ -218,8 +236,48 @@ impl<'a> PPU<'a> {
                 }
             }
             BGMode::Window => {
-                // TODO
-                None
+                if !lcdc.bgwin_enabled() || !lcdc.window_enabled() {
+                    None
+                } else {
+                    let wy = ioregs.get_wy() as u8;
+
+                    if self.current_window_line.is_none() && wy == current_line {
+                        self.current_window_line = Some(0);
+                        // Start rendering the window!
+                        self.fifos.1.clear();
+                        self.current_x_pos = 0;
+                    }
+
+                    if self.current_window_line.is_none() || self.current_x_pos < ioregs.get_wx() {
+                        None
+                    } else {
+                        let tile_map_addr: u16 = if lcdc.window_tile_map_bank() == 0 {
+                            0x9800
+                        } else {
+                            0x9C00
+                        };
+
+                        let mut tile_index = self.current_x_pos as u16 / 8u16;
+                        tile_index += 32 * ((self.current_window_line.unwrap() as u16) / 8); // line-offset
+
+                        let tile_number = mem_map.read_byte(tile_map_addr + tile_index) as u16;
+
+                        let mut tile_data_addr = if lcdc.bgwin_tile_data_area() == 0 {
+                            if tile_number < 128 {
+                                0x9000 + tile_number * 16
+                            } else {
+                                0x8800 + (tile_number - 128) * 16
+                            }
+                        } else {
+                            0x8000 + tile_number
+                        };
+                        tile_data_addr += 2 * ((self.current_window_line.unwrap() as u16) % 8);
+
+                        let tile_data = video_ram.read_word(tile_data_addr);
+
+                        Some(tile_data)
+                    }
+                }
             }
         };
 
